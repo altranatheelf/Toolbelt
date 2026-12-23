@@ -67,3 +67,22 @@
   - transformers.js tiny at q8 hears garbage where fp32 hears the stand-in almost like faster-whisper; quantisation choices must be checked by listening, not assumed (defaults: tiny fp32, base q8 on WASM / fp32 on WebGPU)
   - ffmpeg's lfg init reuses its 16-byte scratch buffer across MD5 rounds (bytes 5..15 carry the previous digest); zeroing it each round gives a different noise stream, which only a sample-for-sample comparison with anoisesrc caught
   - a second `license` line was added to pyproject.toml without reading it and pushed on the strength of a stale editable install; run `pip install -e .` and read the file before committing packaging changes
+
+# rooms
+- a Toolbelt module (modules/rooms.html, on the launcher), one self-contained file that runs entirely on the device, phone included: no fonts, scripts or anything else from another host, nothing fetched, recordings never uploaded
+- what it does: a recording of one loud short sound made in a room, or of the built-in sweep played there, becomes that room's impulse response; the page shows it, plays any other recording or the live microphone through it (ConvolverNode), and saves it as a 24-bit WAV at the recording's own rate
+- measure and report, never dress up: the test room and test sound are computed and always labelled as computed, never named like a place; the verdict line reports dB above the noise and clipping in plain words; decay time is an estimate and is called one
+- the signal math is `<script id="core">` (no DOM, no Web Audio); tests/lib/rooms.mjs lifts it out so tests/rooms.test.mjs runs the code that ships
+- cutting a room out (`takeRoom`): start at the first arrival of the loudest event (first sample within 20 ms before the peak above a fifth of it, 0.5 ms of pre-roll); the noise floor is the 10th percentile of 10 ms windows, at most 96 dB under the peak; end where the smoothed level has stayed within 3 dB of that floor, or at the quietest point before a second event (12 dB back up), or at 15 s; fade the last tenth; the saved file is peak-normalised
+- decay time: Schroeder integration on the cut, least-squares from 5 to 25 dB down (T20) when the range allows, 5 to 15 (T10) when it is short, `?` when it is shorter still; never a number without the range to back it
+- sweep: exponential, 30 Hz to 18 kHz, 10 s, played straight to the output (never through the limiter); deconvolution is spectral division inside the sweep's band, regularised at 1e-5 of the strongest bin; only the first (recording minus sweep) seconds of the result are returned, and a recording that ends with the sweep is refused; long files are cropped around the loudest 12 s to at most 2^21 samples so a phone can hold the transform
+- playback: the response is scaled to unit energy for the convolver only, so the room sits near the level of the dry sound; a hard limiter sits on the way out
+- the microphone is optional and fails soft: on a refusal both microphone buttons hide and the page says why; file pickers are the path that works everywhere; the live microphone warns about headphones every time
+- iPhone: navigator.audioSession is set to playback (play-and-record while the microphone is open) where it exists, so the ring switch does not mute the page; where it does not exist the page says to turn the ring switch on
+- saving: share sheet on a phone, a download on a computer; opened as a claude.ai page the file goes through that viewer's save dialog, which takes no .wav, so the WAV goes inside a stored zip
+- test fixtures are synthetic (a computed room hidden in computed recordings); no recordings of real places in the repo
+- things that went wrong (append here):
+  - the first sweep cut ran 8 s past a 1 s room: the noise floor was read over the whole deconvolved buffer, but past (recording minus sweep) the buffer is incomplete and quieter, so the floor came out too low and the tail never reached it; the incomplete part is now dropped before anything is measured
+  - a single-sample "clipped pop" in a test never tripped the clip flag, which needs three samples at full scale; a real pop is about a millisecond wide and the test now makes one
+  - a room padded with digital silence read as 197 dB above the noise; the floor is clamped to 96 dB under the peak
+  - built and tested in desktop Chromium only; as of the first commit nobody has heard it on an iPhone

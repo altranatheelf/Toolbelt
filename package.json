@@ -5,6 +5,7 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "smoke": "node tests/smoke.mjs",
+    "smoke:rooms": "node tests/rooms-smoke.mjs",
     "calibrate": "node tests/calibrate.mjs",
     "scale": "node tests/scale.mjs"
   },

@@ -1,0 +1,804 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rooms</title>
+<!-- Toolbelt module. One self-contained file; everything runs on this device. A recording of one loud sound made in a
+     room, or of the sweep played there, becomes that room's response, and any other recording plays through it.
+     Nothing is uploaded and nothing is fetched. -->
+<!-- toolbelt:begin -->
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="apple-touch-icon" href="../icons/icon-180.png">
+<!-- toolbelt:end -->
+<style>
+  :root { --bg: #e8e8e8; --panel: #f4f4f4; --raise: #fff; --line: #cdcdcd; --well: #d6d6d6; --text: #181818; --muted: #525252; --faint: #7c7c7c;
+    --flag: #8a4f00; --keep: #1f7a45; --bad: #b3261e; --on: #181818; --onText: #fff; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; color-scheme: light; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1b1b1b; --panel: #232323; --raise: #2b2b2b; --line: #393939; --well: #141414; --text: #e6e6e6; --muted: #a0a0a0; --faint: #707070;
+    --flag: #e8a948; --keep: #62c98b; --bad: #e0685a; --on: #e6e6e6; --onText: #111; color-scheme: dark; } }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding: env(safe-area-inset-top, 0px) 16px calc(24px + env(safe-area-inset-bottom, 0px)); max-width: 720px; margin: 0 auto; }
+  header { padding-block: 12px 8px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  header b { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  header a { color: var(--muted); text-decoration: none; }
+  .spacer { flex: 1; }
+  .pill { border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 13px; color: var(--muted); }
+  .pill.on { border-color: var(--keep); color: var(--keep); }
+  button, input, select { font: inherit; color: inherit; }
+  button, label.pick { background: var(--raise); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; min-height: 44px; cursor: pointer; display: inline-flex; align-items: center; }
+  button.primary { background: var(--on); color: var(--onText); border-color: var(--on); min-width: 96px; justify-content: center; } button:disabled { opacity: .4; }
+  button:focus-visible, label.pick:focus-within { outline: 2px solid var(--keep); outline-offset: 2px; }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .card h2 { margin: 0; font-size: 15px; } .card p { margin: 0; } .muted { color: var(--muted); } .faint { color: var(--faint); font-size: 13px; }
+  .warn { color: var(--flag); } .bad { color: var(--bad); } .good { color: var(--keep); }
+  .cap { font: 12px/1.35 var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .05em; }
+  .readout { display: flex; align-items: baseline; gap: 6px; }
+  .big { font-size: clamp(64px, 24vw, 112px); line-height: .9; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  .unit { font-size: 22px; font-weight: 650; color: var(--muted); }
+  #plot { display: block; width: 100%; height: 160px; }
+  .name { font-weight: 650; overflow-wrap: anywhere; }
+  .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0; border-top: 1px solid var(--line); padding-top: 10px; }
+  .stats dd { margin: 0; font: 600 14px/1.4 var(--mono); font-variant-numeric: tabular-nums; }
+  .msg:empty { display: none; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; } details > * + * { margin-top: 10px; }
+  .mix { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; }
+  .mix input { width: 100%; min-height: 44px; accent-color: var(--keep); }
+  .note { color: var(--faint); font-size: 13px; margin-top: 14px; }
+</style>
+</head>
+<body>
+<header><a href="../index.html">‹ Toolbelt</a><b>Rooms</b><span class="spacer"></span><span id="state" class="pill">test room</span></header>
+
+<section class="card" aria-label="The room in use">
+  <div class="cap" id="rt-cap">Decay time, estimated</div>
+  <div class="readout"><span class="big" id="rt"></span><span class="unit">s</span></div>
+  <canvas id="plot" role="img" aria-label="The room's loudness falling away over time"></canvas>
+  <div class="cap" id="plot-cap"></div>
+  <div class="name" id="room-name"></div>
+  <dl class="stats">
+    <div><dt class="cap">Tail kept</dt><dd id="st-len"></dd></div>
+    <div><dt class="cap">Above noise</dt><dd id="st-range"></dd></div>
+    <div><dt class="cap">Format</dt><dd id="st-fmt"></dd></div>
+  </dl>
+</section>
+
+<section class="card">
+  <h2>1 · The room</h2>
+  <p class="muted">Make one loud, short sound in the room and keep recording until the room is quiet again: a balloon, a hard clap, two boards slapped together. Stand where a listener would be, and tell whoever is with you before you pop anything.</p>
+  <div class="row">
+    <label class="pick">Choose the recording<input id="room-file" class="vh" type="file" accept=".wav,.mp3,.m4a,.aac,.flac,.aiff,.aif,.ogg,.opus,.caf,.mp4,.mov,.m4v,.webm,audio/*"></label>
+    <button id="room-rec" type="button" hidden>Record it here</button>
+    <button id="room-test" type="button" hidden>Back to the test room</button>
+  </div>
+  <details>
+    <summary>Cleaner, if you have a speaker: a sweep</summary>
+    <p class="muted">Put the speaker where the sound would come from. Start your recorder, play the sweep, and keep recording until the room is quiet again. Then choose that recording here. It works best when one device plays and a different one records without stopping.</p>
+    <div class="row">
+      <button id="sweep-play" type="button">Play the sweep, 10 seconds</button>
+      <label class="pick">Choose the sweep recording<input id="sweep-file" class="vh" type="file" accept=".wav,.mp3,.m4a,.aac,.flac,.aiff,.aif,.ogg,.opus,.caf,.mp4,.mov,.m4v,.webm,audio/*"></label>
+    </div>
+  </details>
+  <div class="msg muted" id="room-msg" role="status"></div>
+</section>
+
+<section class="card">
+  <h2>2 · The sound</h2>
+  <p class="muted">Anything recorded close and dry: a voice memo, a bounce, a single track.</p>
+  <div class="row">
+    <label class="pick">Choose a recording<input id="sound-file" class="vh" type="file" accept=".wav,.mp3,.m4a,.aac,.flac,.aiff,.aif,.ogg,.opus,.caf,.mp4,.mov,.m4v,.webm,audio/*"></label>
+    <button id="mic" type="button" hidden>Use the microphone</button>
+  </div>
+  <div class="name" id="sound-name"></div>
+  <div class="msg muted" id="sound-msg" role="status"></div>
+</section>
+
+<section class="card">
+  <h2>3 · Listen</h2>
+  <div class="row"><button id="play" class="primary" type="button">Play</button></div>
+  <label class="mix cap" for="mix"><span>Dry</span><input id="mix" type="range" min="0" max="100" value="70" aria-label="Mix, from dry to in the room"><span>In the room</span></label>
+  <div class="msg muted" id="play-msg" role="status"></div>
+  <div class="faint" id="ios-hint" hidden>If an iPhone stays silent, turn its ring switch on.</div>
+</section>
+
+<section class="card" id="keep" hidden>
+  <h2>4 · Keep it</h2>
+  <p class="muted" id="keep-what">The room as a 24-bit WAV at the recording's own rate. It loads into any convolution reverb.</p>
+  <div class="row"><button id="save" type="button">Save the room</button></div>
+  <div class="msg muted" id="save-msg" role="status"></div>
+</section>
+
+<div class="note">Recordings are read on this device. Nothing is uploaded.</div>
+
+<script id="core">
+// The signal math for Rooms. No DOM and no Web Audio in here, so tests/rooms.test.mjs
+// runs exactly this block (tests/lib/rooms.mjs lifts it out of the page).
+(function (root) {
+  'use strict';
+
+  function nextPow2(n) { let p = 1; while (p < n) p <<= 1; return p; }
+
+  // In-place radix-2 FFT. re and im are Float32Array of a power-of-two length.
+  function fft(re, im, inverse) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) {
+        let t = re[i]; re[i] = re[j]; re[j] = t;
+        t = im[i]; im[i] = im[j]; im[j] = t;
+      }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const ang = (inverse ? 2 : -2) * Math.PI / len;
+      const wlr = Math.cos(ang), wli = Math.sin(ang);
+      const half = len >> 1;
+      for (let i = 0; i < n; i += len) {
+        let wr = 1, wi = 0;
+        for (let k = 0; k < half; k++) {
+          const a = i + k, b = a + half;
+          const xr = re[b] * wr - im[b] * wi;
+          const xi = re[b] * wi + im[b] * wr;
+          re[b] = re[a] - xr; im[b] = im[a] - xi;
+          re[a] += xr; im[a] += xi;
+          const t = wr * wlr - wi * wli;
+          wi = wr * wli + wi * wlr;
+          wr = t;
+        }
+      }
+    }
+    if (inverse) for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
+  }
+
+  const SWEEP = { f1: 30, f2: 18000, seconds: 10 };
+
+  // Exponential sine sweep from f1 to f2. Low notes last longer than high ones,
+  // which puts more energy where rooms and speakers need it.
+  function makeSweep(sr) {
+    const f1 = SWEEP.f1, f2 = Math.min(SWEEP.f2, sr * 0.45), T = SWEEP.seconds;
+    const n = Math.round(T * sr), out = new Float32Array(n);
+    const L = Math.log(f2 / f1), K = 2 * Math.PI * f1 * T / L;
+    for (let i = 0; i < n; i++) out[i] = Math.sin(K * (Math.exp((i / sr) * L / T) - 1));
+    const fin = Math.round(0.05 * sr), fout = Math.round(0.01 * sr);
+    for (let i = 0; i < fin; i++) out[i] *= 0.5 - 0.5 * Math.cos(Math.PI * i / fin);
+    for (let i = 0; i < fout; i++) out[n - 1 - i] *= 0.5 - 0.5 * Math.cos(Math.PI * i / fout);
+    return out;
+  }
+
+  // Turn a recording of the sweep back into the room's response to a single click.
+  // Division in the frequency domain, kept inside the band the sweep covered.
+  // The response lands wherever the sweep began in the recording.
+  // Returns null when the recording stops before the sweep does.
+  function deconvolve(recChs, sweep, sr) {
+    const len = recChs[0].length;
+    const N = nextPow2(Math.max(len, sweep.length));
+    const xr = new Float32Array(N), xi = new Float32Array(N);
+    xr.set(sweep);
+    fft(xr, xi, false);
+    const gain = new Float32Array(N);
+    let maxP = 0;
+    for (let k = 0; k < N; k++) { const p = xr[k] * xr[k] + xi[k] * xi[k]; gain[k] = p; if (p > maxP) maxP = p; }
+    const eps = maxP * 1e-5;
+    const f1 = SWEEP.f1, f2 = Math.min(SWEEP.f2, sr * 0.45);
+    const lo0 = f1 * 0.7, hi1 = Math.min(f2 * 1.08, sr * 0.49);
+    for (let k = 0; k < N; k++) {
+      const f = (k <= N / 2 ? k : N - k) * sr / N;
+      let w = 1;
+      if (f < lo0 || f > hi1) w = 0;
+      else if (f < f1) w = 0.5 - 0.5 * Math.cos(Math.PI * (f - lo0) / (f1 - lo0));
+      else if (f > f2) w = 0.5 + 0.5 * Math.cos(Math.PI * (f - f2) / (hi1 - f2));
+      gain[k] = w / (gain[k] + eps);
+    }
+    const out = [];
+    for (const ch of recChs) {
+      const yr = new Float32Array(N), yi = new Float32Array(N);
+      yr.set(ch);
+      fft(yr, yi, false);
+      for (let k = 0; k < N; k++) {
+        const a = yr[k], b = yi[k], c = xr[k], d = xi[k], g = gain[k];
+        yr[k] = (a * c + b * d) * g;
+        yi[k] = (b * c - a * d) * g;
+      }
+      fft(yr, yi, true);
+      out.push(yr);
+    }
+    // Only the first (recording minus sweep) seconds are complete: past that point the
+    // recording ended before the sweep's high notes could have arrived.
+    const valid = len - sweep.length;
+    return valid > 0 ? out.map(c => c.subarray(0, valid)) : null;
+  }
+
+  // A sweep recording can be long. Keep the stretch around the sweep itself,
+  // short enough that the transform fits in a phone's memory.
+  function cropAroundLoudest(chs, sr) {
+    const n = chs[0].length, cap = 1 << 21;
+    if (n <= cap) return chs;
+    const block = sr, nb = Math.floor(n / block), e = new Float64Array(nb);
+    for (let b = 0; b < nb; b++) { let s = 0; const d = chs[0]; for (let i = b * block, m = i + block; i < m; i += 8) s += d[i] * d[i]; e[b] = s; }
+    const span = Math.ceil(SWEEP.seconds) + 2;
+    let best = 0, bestAt = 0, run = 0;
+    for (let b = 0; b < nb; b++) { run += e[b]; if (b >= span) run -= e[b - span]; if (run > best) { best = run; bestAt = Math.max(0, b - span + 1); } }
+    const start = Math.max(0, Math.min(n - cap, bestAt * block - 2 * sr));
+    return chs.map(c => c.subarray(start, start + cap));
+  }
+
+  // Find the one room response inside a signal (a pop recording, or a deconvolved sweep),
+  // cut it out from its first arrival to where it sinks into the noise, and measure it.
+  function takeRoom(chs, sr) {
+    const n = chs[0].length, C = chs.length;
+    const mono = new Float32Array(n);
+    for (let c = 0; c < C; c++) { const d = chs[c]; for (let i = 0; i < n; i++) mono[i] += d[i]; }
+    if (C > 1) for (let i = 0; i < n; i++) mono[i] /= C;
+
+    let pk = 0, pi = 0;
+    for (let i = 0; i < n; i++) { const a = Math.abs(mono[i]); if (a > pk) { pk = a; pi = i; } }
+    if (!(pk > 1e-5)) return { error: 'silent' };
+
+    const hop = Math.max(1, Math.round(sr * 0.005)), win = hop * 2;
+    const nw = Math.floor((n - win) / hop) + 1;
+    if (nw < 40) return { error: 'short' };
+    const db = new Float32Array(nw);
+    for (let w = 0; w < nw; w++) {
+      let s = 0; const o = w * hop;
+      for (let i = 0; i < win; i++) { const v = mono[o + i]; s += v * v; }
+      db[w] = 10 * Math.log10(s / win + 1e-20);
+    }
+    const sorted = Float32Array.from(db).sort();
+    let noise = sorted[Math.floor(nw * 0.1)];
+    const sm = new Float32Array(nw);
+    for (let w = 0; w < nw; w++) {
+      let s = 0, m = 0;
+      for (let j = -2; j <= 2; j++) { const q = w + j; if (q >= 0 && q < nw) { s += db[q]; m++; } }
+      sm[w] = s / m;
+    }
+    const pw = Math.min(nw - 1, Math.floor(pi / hop));
+    let peakDb = -200;
+    for (let w = Math.max(0, pw - 2); w <= Math.min(nw - 1, pw + 2); w++) if (db[w] > peakDb) peakDb = db[w];
+    // A file padded with digital silence has no noise to measure. Call the floor 96 dB down at most.
+    if (noise < peakDb - 96) noise = peakDb - 96;
+
+    let endW = nw - 1, runMin = Infinity, runMinW = pw, below = 0;
+    const maxW = pw + Math.round(15 / 0.005);
+    for (let w = pw + 2; w < nw; w++) {
+      const v = sm[w];
+      if (v < runMin) { runMin = v; runMinW = w; }
+      if (v <= noise + 3) { if (++below >= 6) { endW = w - 5; break; } } else below = 0;
+      if (w - pw > 20 && v > runMin + 12) { endW = runMinW; break; }
+      if (w >= maxW) { endW = w; break; }
+    }
+
+    let s0 = pi;
+    for (let i = pi, stop = Math.max(0, pi - Math.round(sr * 0.02)); i >= stop; i--) if (Math.abs(mono[i]) > 0.2 * pk) s0 = i;
+    s0 = Math.max(0, s0 - Math.round(sr * 0.0005));
+    let e0 = Math.min(n, endW * hop + win);
+    if (e0 - s0 < sr * 0.05) e0 = Math.min(n, s0 + Math.round(sr * 0.05));
+    const len = e0 - s0;
+
+    // Decay time by backward integration (Schroeder), fitted from 5 dB down.
+    const edc = new Float64Array(len + 1);
+    for (let i = len - 1; i >= 0; i--) { const v = mono[s0 + i]; edc[i] = edc[i + 1] + v * v; }
+    const tot = edc[0];
+    const timeAt = down => {
+      const target = tot * Math.pow(10, -down / 10);
+      let lo = 0, hi = len;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (edc[mid] > target) lo = mid + 1; else hi = mid; }
+      return lo / sr;
+    };
+    const range = peakDb - noise;
+    const usable = range - 13;
+    let rt = null, rtBasis = null;
+    const fit = (from, to) => {
+      let sx = 0, sy = 0, sxx = 0, sxy = 0, m = 0;
+      for (let d = from; d <= to; d++) { const t = timeAt(d); sx += d; sy += t; sxx += d * d; sxy += d * t; m++; }
+      return 60 * (m * sxy - sx * sy) / (m * sxx - sx * sx);
+    };
+    if (usable >= 25) { rt = fit(5, 25); rtBasis = 'T20'; }
+    else if (usable >= 15) { rt = fit(5, 15); rtBasis = 'T10'; }
+
+    let clipped = false;
+    if (pk >= 0.985) {
+      let cnt = 0;
+      for (let i = Math.max(0, pi - Math.round(sr * 0.003)), m = Math.min(n, pi + Math.round(sr * 0.003)); i < m; i++) if (Math.abs(mono[i]) >= 0.985) cnt++;
+      clipped = cnt >= 3;
+    }
+
+    const fin = Math.min(16, len), fout = Math.min(len >> 1, Math.max(Math.round(len * 0.1), Math.round(sr * 0.03)));
+    const channels = [];
+    let top = 0;
+    for (let c = 0; c < C; c++) {
+      const d = new Float32Array(len);
+      d.set(chs[c].subarray(s0, e0));
+      for (let i = 0; i < fin; i++) d[i] *= i / fin;
+      for (let i = 0; i < fout; i++) { const g = Math.cos(0.5 * Math.PI * (1 - i / fout)); d[len - 1 - i] *= g * g; }
+      for (let i = 0; i < len; i++) { const a = Math.abs(d[i]); if (a > top) top = a; }
+      channels.push(d);
+    }
+    if (top > 0) for (const d of channels) for (let i = 0; i < len; i++) d[i] /= top;
+
+    return { channels, sr, seconds: len / sr, rt, rtBasis, range, clipped, startSample: s0 };
+  }
+
+  // Loudness over time in dB below the peak, one value per column, for drawing.
+  function envelopeDb(chs, cols) {
+    const n = chs[0].length, out = new Float32Array(cols);
+    let top = -200;
+    for (let x = 0; x < cols; x++) {
+      const a = Math.floor(x * n / cols), b = Math.max(a + 1, Math.floor((x + 1) * n / cols));
+      let s = 0;
+      for (const d of chs) for (let i = a; i < b; i++) s += d[i] * d[i];
+      out[x] = 10 * Math.log10(s / ((b - a) * chs.length) + 1e-20);
+      if (out[x] > top) top = out[x];
+    }
+    for (let x = 0; x < cols; x++) out[x] -= top;
+    return out;
+  }
+
+  function resample(chs, from, to) {
+    if (from === to) return chs;
+    const ratio = from / to, n = Math.floor(chs[0].length / ratio);
+    return chs.map(src => {
+      const d = new Float32Array(n);
+      for (let i = 0; i < n; i++) { const p = i * ratio, k = Math.floor(p), f = p - k; d[i] = src[k] * (1 - f) + (src[k + 1] || 0) * f; }
+      return d;
+    });
+  }
+
+  function rng(a) {
+    return function () {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  // A made-up room for trying the page: noise that fades and darkens, with a few early echoes.
+  function testRoom(sr, rt, seed) {
+    rt = rt || 1.7;
+    const n = Math.round(sr * rt * 1.25), out = [new Float32Array(n), new Float32Array(n)];
+    const tau = rt / 6.91;
+    for (let c = 0; c < 2; c++) {
+      const rnd = rng((seed || 7) + c * 101), d = out[c];
+      let lp = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / sr;
+        const fc = 9000 * Math.exp(-t / (rt * 0.5)) + 700;
+        const a = 1 - Math.exp(-2 * Math.PI * fc / sr);
+        lp += a * ((rnd() * 2 - 1) - lp);
+        d[i] = lp * (1 - Math.exp(-t / 0.012)) * Math.exp(-t / tau) * 0.5;
+      }
+      d[0] = 1;
+      const taps = c === 0 ? [[0.0071, 0.55], [0.0133, -0.42], [0.0219, 0.33], [0.0347, 0.25]]
+                           : [[0.0083, 0.5], [0.0151, 0.4], [0.0237, -0.3], [0.0391, 0.22]];
+      for (const [tt, g] of taps) { const i = Math.round(tt * sr); if (i < n) d[i] += g; }
+    }
+    return out;
+  }
+
+  // A made-up dry sound: seven short plucked notes, then three claps. The gaps are where a room shows.
+  function testSound(sr, seed) {
+    const n = Math.round(7.2 * sr), out = new Float32Array(n), rnd = rng(seed || 3);
+    function pluck(t0, f, amp, secs) {
+      const N = Math.round(sr / f), buf = new Float32Array(N);
+      let prev = 0;
+      for (let i = 0; i < N; i++) { buf[i] = prev = 0.5 * ((rnd() * 2 - 1) + prev); }
+      const start = Math.round(t0 * sr), L = Math.round(secs * sr), tail = 0.02 * sr;
+      let idx = 0;
+      for (let i = 0; i < L && start + i < n; i++) {
+        const j = (idx + 1) % N, v = buf[idx];
+        buf[idx] = 0.498 * (buf[idx] + buf[j]);
+        idx = j;
+        out[start + i] += v * amp * (i > L - tail ? (L - i) / tail : 1);
+      }
+    }
+    function clap(t0, amp) {
+      const start = Math.round(t0 * sr), L = Math.round(0.03 * sr);
+      for (let b = 0; b < 3; b++) {
+        const o = start + Math.round(b * 0.011 * sr);
+        let hp = 0, last = 0;
+        for (let i = 0; i < L && o + i < n; i++) {
+          const w = rnd() * 2 - 1;
+          hp = 0.85 * (hp + w - last); last = w;
+          out[o + i] += hp * amp * Math.exp(-i / (0.006 * sr));
+        }
+      }
+    }
+    [[0.2, 196], [0.75, 246.94], [1.3, 293.66], [1.85, 392], [2.9, 329.63], [3.45, 261.63], [4.0, 220]].forEach(p => pluck(p[0], p[1], 0.55, 0.42));
+    clap(5.0, 0.7); clap(5.5, 0.7); clap(6.25, 0.8);
+    return out;
+  }
+
+  function wav24(chs, sr) {
+    const C = chs.length, n = chs[0].length, bytes = n * C * 3;
+    const buf = new ArrayBuffer(44 + bytes), v = new DataView(buf);
+    const tag = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    tag(0, 'RIFF'); v.setUint32(4, 36 + bytes, true); tag(8, 'WAVE'); tag(12, 'fmt '); v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true); v.setUint16(22, C, true); v.setUint32(24, sr, true); v.setUint32(28, sr * C * 3, true);
+    v.setUint16(32, C * 3, true); v.setUint16(34, 24, true); tag(36, 'data'); v.setUint32(40, bytes, true);
+    let o = 44;
+    for (let i = 0; i < n; i++) for (let c = 0; c < C; c++) {
+      const s = Math.round(Math.max(-1, Math.min(1, chs[c][i])) * 8388607);
+      v.setUint8(o++, s & 255); v.setUint8(o++, (s >> 8) & 255); v.setUint8(o++, (s >> 16) & 255);
+    }
+    return new Uint8Array(buf);
+  }
+
+  // A plain uncompressed zip. The save dialog here takes zip and not wav.
+  let crcTable = null;
+  function crc32(u8) {
+    if (!crcTable) {
+      crcTable = new Uint32Array(256);
+      for (let k = 0; k < 256; k++) { let c = k; for (let j = 0; j < 8; j++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; crcTable[k] = c >>> 0; }
+    }
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < u8.length; i++) c = crcTable[(c ^ u8[i]) & 255] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function zipStore(files, when) {
+    const d = when || new Date();
+    const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    const date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    const enc = new TextEncoder(), parts = [], central = [];
+    let offset = 0;
+    for (const f of files) {
+      const name = enc.encode(f.name), crc = crc32(f.data), size = f.data.length;
+      const lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
+      lh.setUint16(10, time, true); lh.setUint16(12, date, true);
+      lh.setUint32(14, crc, true); lh.setUint32(18, size, true); lh.setUint32(22, size, true); lh.setUint16(26, name.length, true);
+      parts.push(new Uint8Array(lh.buffer), name, f.data);
+      const ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+      ch.setUint16(12, time, true); ch.setUint16(14, date, true);
+      ch.setUint32(16, crc, true); ch.setUint32(20, size, true); ch.setUint32(24, size, true); ch.setUint16(28, name.length, true);
+      ch.setUint32(42, offset, true);
+      central.push(new Uint8Array(ch.buffer), name);
+      offset += 30 + name.length + size;
+    }
+    let csize = 0;
+    for (const c of central) csize += c.length;
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+    end.setUint32(12, csize, true); end.setUint32(16, offset, true);
+    return parts.concat(central, [new Uint8Array(end.buffer)]);
+  }
+
+  const api = { nextPow2, fft, SWEEP, makeSweep, deconvolve, cropAroundLoudest, takeRoom, envelopeDb, resample, testRoom, testSound, wav24, zipStore };
+  if (typeof module !== 'undefined') module.exports = api;
+  root.RoomsDSP = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+<script>
+(function () {
+  'use strict';
+  const D = window.RoomsDSP, $ = (id) => document.getElementById(id);
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const inClaude = !!(window.claude && window.claude.use);   // opened as a claude.ai page: saving and the microphone go through its own dialogs
+  const phone = /iPad|iPhone|iPod|Android/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const TEST_ROOM = 'Test room. Computed, not a real place.';
+  const TEST_SOUND = 'Test sound. Computed plucks and claps, not a recording.';
+  const SWEEP_LABEL = $('sweep-play').textContent;
+  const MIC = { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } };
+  let ctx = null, N = null;
+  const session = (type) => { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) {} };
+  const S = { room: null, sound: null, soundBuf: null, src: null, mic: null, micNode: null, sweep: null, busy: false, downloads: null, anim: 0 };
+
+  const say = (id, text, tone) => { const el = $(id); el.textContent = text || ''; el.className = 'msg ' + (tone || 'muted'); };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const paint = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  const testRoom = (sr) => Object.assign(D.takeRoom(D.testRoom(sr), sr), { label: TEST_ROOM, test: true });
+
+  // ---- audio graph: sound -> dry + (room) -> limiter -> out
+  function audio() {
+    if (!ctx) {
+      session('playback');
+      try { ctx = new AC({ sampleRate: 48000 }); } catch (e) { ctx = new AC(); }
+      const input = ctx.createGain(), dry = ctx.createGain(), wet = ctx.createGain(), conv = ctx.createConvolver(), lim = ctx.createDynamicsCompressor();
+      conv.normalize = false;
+      lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.15;
+      input.connect(dry); dry.connect(lim);
+      input.connect(conv); conv.connect(wet); wet.connect(lim);
+      lim.connect(ctx.destination);
+      N = { input, dry, wet, conv };
+      setMix();
+      if (S.room.test && S.room.sr !== ctx.sampleRate) S.room = testRoom(ctx.sampleRate);
+      pushRoom();
+    }
+    if (ctx.state !== 'running') { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); }
+    return ctx;
+  }
+
+  // The response is scaled to unit energy for playback only, so the room sits near the level of the dry sound.
+  function pushRoom() {
+    if (!ctx || !S.room) return;
+    const chs = D.resample(S.room.channels, S.room.sr, ctx.sampleRate);
+    let energy = 0;
+    for (const c of chs) { let s = 0; for (let i = 0; i < c.length; i++) s += c[i] * c[i]; if (s > energy) energy = s; }
+    const g = 1 / Math.sqrt(energy || 1);
+    const buf = ctx.createBuffer(chs.length, chs[0].length, ctx.sampleRate);
+    for (let c = 0; c < chs.length; c++) { const d = buf.getChannelData(c), s = chs[c]; for (let i = 0; i < s.length; i++) d[i] = s[i] * g; }
+    N.conv.buffer = buf;
+  }
+
+  function soundBuffer() {
+    if (S.sound) return S.sound;
+    if (!S.soundBuf || S.soundBuf.sampleRate !== ctx.sampleRate) {
+      const data = D.testSound(ctx.sampleRate);
+      S.soundBuf = ctx.createBuffer(1, data.length, ctx.sampleRate);
+      S.soundBuf.getChannelData(0).set(data);
+    }
+    return S.soundBuf;
+  }
+
+  function setMix() {
+    if (!N) return;
+    const m = $('mix').value / 100;
+    N.dry.gain.value = Math.cos(m * Math.PI / 2);
+    N.wet.gain.value = Math.sin(m * Math.PI / 2) * 0.9;
+  }
+
+  function stopPlaying() {
+    if (S.src) { S.src.onended = null; try { S.src.stop(); } catch (e) {} S.src.disconnect(); S.src = null; }
+    $('play').textContent = 'Play';
+  }
+  function stopMic() {
+    if (!S.mic) return;
+    S.micNode.disconnect(); S.mic.getTracks().forEach((t) => t.stop());
+    S.mic = null; S.micNode = null; session('playback');
+    $('mic').textContent = 'Use the microphone'; say('sound-msg', '');
+  }
+  function stopSweep() {
+    if (!S.sweep) return;
+    S.sweep.onended = null; try { S.sweep.stop(); } catch (e) {} S.sweep.disconnect(); S.sweep = null;
+    $('sweep-play').textContent = SWEEP_LABEL;
+  }
+  function quiet() { stopPlaying(); stopMic(); stopSweep(); }
+
+  async function decode(file) {
+    const c = audio(), bytes = await file.arrayBuffer();
+    return await new Promise((res, rej) => { const p = c.decodeAudioData(bytes, res, rej); if (p && p.then) p.then(res, rej); });
+  }
+  const channelsOf = (b) => { const out = []; for (let i = 0; i < Math.min(2, b.numberOfChannels); i++) out.push(b.getChannelData(i)); return out; };
+
+  // ---- the room
+  function verdict(r) {
+    const db = Math.round(r.range);
+    if (r.clipped) return ['The recording clipped at the peak, so the first instant is squared off. Turn the input down and take it again if you can.', 'warn'];
+    if (db < 28) return ['Only ' + db + ' dB between the sound and the room’s own noise, so the tail is cut short. Make a louder sound, or wait for a quieter moment.', 'warn'];
+    if (db < 42) return [db + ' dB above the noise. Usable. A louder sound would carry the tail further.', 'muted'];
+    return [db + ' dB above the noise. A clean take.', 'good'];
+  }
+
+  function useRoom(r, label) {
+    S.room = Object.assign(r, { label, test: false });
+    pushRoom();
+    render(true);
+    $('room-test').hidden = false;
+    $('state').textContent = 'your recording'; $('state').className = 'pill on';
+    const v = verdict(r);
+    say('room-msg', v[0], v[1]);
+  }
+
+  function roomFromChannels(chs, sr, label, kind) {
+    if (kind === 'sweep') {
+      const dec = D.deconvolve(D.cropAroundLoudest(chs, sr), D.makeSweep(sr), sr);
+      if (!dec || dec[0].length < sr * 0.4) { say('room-msg', 'The recording stops too soon after the sweep. Keep recording until the room is quiet again, then choose that file.', 'warn'); return; }
+      chs = dec;
+    }
+    const r = D.takeRoom(chs, sr);
+    if (r.error) { say('room-msg', r.error === 'silent' ? 'That recording is silent.' : 'That recording is too short to hold a room.', 'warn'); return; }
+    useRoom(r, label);
+  }
+
+  async function roomFromFile(file, kind) {
+    if (S.busy) return;
+    S.busy = true; quiet();
+    say('room-msg', 'Reading ' + file.name + '.');
+    try {
+      const buf = await decode(file);
+      if (kind === 'sweep') { say('room-msg', 'Working the room out of the sweep. A few seconds.'); await paint(); }
+      roomFromChannels(channelsOf(buf), buf.sampleRate, file.name, kind);
+    } catch (e) {
+      say('room-msg', 'That file would not open as audio. A WAV, M4A or MP3 will.', 'warn');
+    } finally { S.busy = false; }
+  }
+
+  function micRefused(where) {
+    $('mic').hidden = true; $('room-rec').hidden = true;
+    say(where, inClaude
+      ? 'The microphone is not available in this view. If you were just asked for it and said yes, the page reloads and it will work. Otherwise choose a recording.'
+      : 'The microphone is not available: the browser refused it or found none. Choose a recording instead, or allow the microphone for this site and reload.', 'warn');
+  }
+
+  async function recordRoom() {
+    if (S.busy) return;
+    let stream;
+    session('play-and-record');
+    try { stream = await navigator.mediaDevices.getUserMedia(MIC); } catch (e) { session('playback'); micRefused('room-msg'); return; }
+    const c = audio();
+    if (!c.createScriptProcessor) { stream.getTracks().forEach((t) => t.stop()); session('playback'); micRefused('room-msg'); return; }
+    S.busy = true; quiet();
+    const src = c.createMediaStreamSource(stream), proc = c.createScriptProcessor(4096, 1, 1), mute = c.createGain();
+    mute.gain.value = 0;
+    const chunks = []; let got = 0; const want = Math.round(c.sampleRate * 8);
+    proc.onaudioprocess = (e) => { if (got < want) { chunks.push(new Float32Array(e.inputBuffer.getChannelData(0))); got += e.inputBuffer.length; } };
+    src.connect(proc); proc.connect(mute); mute.connect(c.destination);
+    $('room-rec').textContent = 'Recording';
+    for (let s = 8; s > 0; s--) { say('room-msg', 'Recording for ' + s + ' more seconds. Make the sound, then stay quiet.'); await sleep(1000); }
+    proc.onaudioprocess = null; src.disconnect(); proc.disconnect(); mute.disconnect();
+    stream.getTracks().forEach((t) => t.stop()); session('playback');
+    $('room-rec').textContent = 'Record it here';
+    S.busy = false;
+    if (!got) { say('room-msg', 'Nothing came in from the microphone.', 'warn'); return; }
+    const all = new Float32Array(got); let o = 0;
+    for (const ch of chunks) { all.set(ch, o); o += ch.length; }
+    roomFromChannels([all], c.sampleRate, 'Recorded here', 'pop');
+  }
+
+  // ---- drawing
+  function fmtSec(s) { return (s < 1 ? s.toFixed(2) : s.toFixed(1)) + ' s'; }
+
+  function render(animate) {
+    const r = S.room;
+    $('rt').textContent = r.rt ? (r.rt < 1 ? r.rt.toFixed(2) : r.rt.toFixed(1)) : '?';
+    $('rt-cap').textContent = r.rt ? 'Decay time, estimated' : 'Decay time: too little range to tell';
+    $('room-name').textContent = r.label;
+    $('st-len').textContent = fmtSec(r.seconds);
+    $('st-range').textContent = Math.round(r.range) + ' dB';
+    $('st-fmt').textContent = (r.sr / 1000).toFixed(r.sr % 1000 ? 1 : 0) + 'k ' + (r.channels.length > 1 ? 'stereo' : 'mono');
+    draw(animate);
+  }
+
+  function draw(animate) {
+    const cv = $('plot'), r = S.room;
+    if (!r) return;
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+    if (!W || !H) return;
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const css = getComputedStyle(document.documentElement), col = (n) => css.getPropertyValue(n).trim();
+    const g = cv.getContext('2d');
+    const padT = 4 * dpr, padB = 20 * dpr, ph = H - padT - padB, base = padT + ph;
+    const depth = Math.max(40, Math.min(90, Math.ceil(r.range / 10) * 10));
+    const cols = Math.max(60, Math.floor(W / dpr));
+    const env = D.envelopeDb(r.channels, cols);
+    const step = r.seconds > 6 ? 2 : r.seconds > 2.5 ? 1 : r.seconds > 1 ? 0.5 : r.seconds > 0.4 ? 0.2 : 0.1;
+    $('plot-cap').textContent = 'Loudness over time. Full height is ' + depth + ' dB, marks every ' + step + ' s.';
+
+    const frame = (prog) => {
+      g.clearRect(0, 0, W, H);
+      const upto = Math.max(1, Math.min(cols, Math.ceil(cols * prog)));
+      g.beginPath(); g.moveTo(0, base);
+      for (let x = 0; x < upto; x++) g.lineTo((x + 0.5) * W / cols, padT + ph * Math.min(1, -env[x] / depth));
+      g.lineTo(upto * W / cols, base); g.closePath();
+      g.fillStyle = col('--keep'); g.fill();
+      g.fillStyle = col('--text'); g.fillRect(0, base, W, Math.max(1, 1.5 * dpr));
+      g.font = '400 ' + (11 * dpr) + 'px ' + col('--mono'); g.textBaseline = 'top';
+      for (let k = 0; k * step <= r.seconds + 1e-6; k++) {
+        const t = k * step, x = Math.min(W - dpr, t / r.seconds * W);
+        g.fillStyle = col('--text'); g.fillRect(x, base, dpr, 5 * dpr);
+        const text = (step < 1 ? t.toFixed(1) : String(t));
+        const tw = g.measureText(text).width;
+        g.fillStyle = col('--faint');
+        g.fillText(text, Math.max(0, Math.min(W - tw, x - (k ? tw / 2 : 0))), base + 7 * dpr);
+      }
+    };
+
+    cancelAnimationFrame(S.anim);
+    const still = !animate || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (still) { frame(1); return; }
+    const t0 = performance.now(), dur = Math.max(300, Math.min(3000, r.seconds * 1000));   // a tail draws out over its own length, up to 3 s
+    const tick = (now) => { const p = Math.min(1, (now - t0) / dur); frame(p); if (p < 1) S.anim = requestAnimationFrame(tick); };
+    S.anim = requestAnimationFrame(tick);
+  }
+
+  // ---- wiring
+  $('room-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) roomFromFile(f, 'pop'); });
+  $('sweep-file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) roomFromFile(f, 'sweep'); });
+  $('room-rec').addEventListener('click', recordRoom);
+  $('room-test').addEventListener('click', () => {
+    S.room = testRoom(ctx ? ctx.sampleRate : 48000);
+    pushRoom(); render(false);
+    $('room-test').hidden = true; say('room-msg', '');
+    $('state').textContent = 'test room'; $('state').className = 'pill';
+  });
+
+  $('sweep-play').addEventListener('click', () => {
+    if (S.sweep) { stopSweep(); say('room-msg', ''); return; }
+    const c = audio(); stopPlaying(); stopMic();
+    try {
+      const sw = D.makeSweep(c.sampleRate), lead = Math.round(0.5 * c.sampleRate);
+      const buf = c.createBuffer(1, sw.length + lead, c.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < sw.length; i++) d[lead + i] = sw[i] * 0.6;
+      const src = c.createBufferSource();
+      src.buffer = buf; src.connect(c.destination);   // straight to the output: the limiter must not touch the sweep
+      src.onended = () => { if (S.sweep === src) { S.sweep = null; $('sweep-play').textContent = SWEEP_LABEL; say('room-msg', 'Sweep finished. Keep recording until the room is quiet again.'); } };
+      src.start();
+      S.sweep = src; $('sweep-play').textContent = 'Stop the sweep';
+      say('room-msg', 'Sweep playing, low to high. It gets piercing near the end.');
+    } catch (e) { say('room-msg', 'This device would not start the sweep. Tap it again.', 'warn'); }
+  });
+
+  $('sound-file').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f || S.busy) return;
+    S.busy = true; quiet(); say('sound-msg', 'Reading ' + f.name + '.');
+    try { S.sound = await decode(f); $('sound-name').textContent = f.name; say('sound-msg', ''); }
+    catch (err) { say('sound-msg', 'That file would not open as audio. A WAV, M4A or MP3 will.', 'warn'); }
+    finally { S.busy = false; }
+  });
+
+  $('mic').addEventListener('click', async () => {
+    if (S.mic) { stopMic(); return; }
+    let stream;
+    session('play-and-record');
+    try { stream = await navigator.mediaDevices.getUserMedia(MIC); } catch (e) { session('playback'); micRefused('sound-msg'); return; }
+    const c = audio(); stopPlaying(); stopSweep();
+    S.mic = stream; S.micNode = c.createMediaStreamSource(stream); S.micNode.connect(N.input);
+    $('mic').textContent = 'Stop the microphone';
+    say('sound-msg', 'The microphone is live in the room. Wear headphones, or it will feed back.', 'warn');
+  });
+
+  $('play').addEventListener('click', () => {
+    if (S.src) { stopPlaying(); return; }
+    const c = audio(); stopMic(); stopSweep(); say('play-msg', '');
+    try {
+      const src = c.createBufferSource();
+      src.buffer = soundBuffer(); src.connect(N.input);
+      src.onended = () => { if (S.src === src) { S.src = null; $('play').textContent = 'Play'; } };
+      src.start();
+      S.src = src; $('play').textContent = 'Stop';
+    } catch (e) { say('play-msg', 'This device would not start the sound. Tap Play again.', 'warn'); }
+  });
+  $('mix').addEventListener('input', setMix);
+
+  // Saving: a phone gets the share sheet (Save to Files), a computer gets a download. Opened as a claude.ai page,
+  // the file goes through that viewer's own save dialog, which takes a zip and not a wav.
+  $('save').addEventListener('click', async () => {
+    if (!S.room) return;
+    const stem = (S.room.test ? 'test room' : S.room.label).replace(/\.[A-Za-z0-9]{2,5}$/, '').replace(/[^\p{L}\p{N} _-]+/gu, ' ').trim().slice(0, 60) || 'room';
+    const wav = D.wav24(S.room.channels, S.room.sr);
+    if (inClaude) {
+      if (!S.downloads) return;
+      try { await S.downloads.save({ filename: stem + ' room.zip', data: new Blob(D.zipStore([{ name: stem + ' room.wav', data: wav }])) }); say('save-msg', 'Saved.', 'good'); }
+      catch (e) { say('save-msg', e && e.code === 'declined' ? 'Not saved.' : 'Saving did not work in this view. Open the page in a browser on a computer and try there.', 'warn'); }
+      return;
+    }
+    const file = new File([wav], stem + ' room.wav', { type: 'audio/wav' });
+    if (phone && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: stem + ' room' }); say('save-msg', ''); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file); a.download = file.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    say('save-msg', 'Saved as ' + file.name + '.', 'good');
+  });
+
+  // ---- first frame: everything is in place before anyone taps
+  S.room = testRoom(48000);
+  $('sound-name').textContent = TEST_SOUND;
+  render(false);
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) { $('mic').hidden = false; $('room-rec').hidden = false; }
+  if (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) $('ios-hint').hidden = false;
+
+  let rs = 0;
+  addEventListener('resize', () => { clearTimeout(rs); rs = setTimeout(() => draw(false), 120); });
+  if (window.matchMedia) { const mq = matchMedia('(prefers-color-scheme: dark)'), redraw = () => draw(false); if (mq.addEventListener) mq.addEventListener('change', redraw); else if (mq.addListener) mq.addListener(redraw); }
+
+  if (!inClaude) { $('keep').hidden = false; }
+  else {
+    $('keep-what').textContent = 'The room as a 24-bit WAV inside a zip. It loads into any convolution reverb.';
+    (async () => { try { const d = await window.claude.use('downloads'); if (d) { S.downloads = d; $('keep').hidden = false; } } catch (e) {} })();
+  }
+})();
+</script>
+</body>
+</html>

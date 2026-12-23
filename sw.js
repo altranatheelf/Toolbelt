@@ -5,7 +5,7 @@
 const VERSION = 'dc4c9ce45c87';
 const CACHE = 'toolbelt-' + VERSION;
 const FILES = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/icon-180.png',
-  './modules/carousel-sequencer.html', './modules/ripper.html', './modules/mishear.html'];
+  './modules/carousel-sequencer.html', './modules/ripper.html', './modules/mishear.html', './modules/rooms.html'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
 });

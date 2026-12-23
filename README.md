@@ -81,3 +81,30 @@ npm run calibrate   # radar station set: put the exports in tests/fixtures/radar
 `tools/embed-ai.mjs` embeds TensorFlow.js (from cdnjs) and two small models from TF Hub into `modules/carousel-sequencer.html`, MobileNetV2-0.35 feature vectors (scene embeddings) and BlazeFace (faces), into the page as inline script and base64 weights: about 4.2 MB. They load from memory with `tf.io.fromMemory`, so the page never fetches anything at runtime and photos never leave the device. Subject size comes from spectral-residual saliency in plain JS. Scene reading starts once measuring has finished and is cached alongside the metrics. If the models fail to load (an old browser), everything else still works. Re-run the script to refresh the embedded files.
 
 Not in v1: exporting or measuring video, and the bridge to the zine site's JSON import.
+
+## Rooms
+
+`modules/rooms.html` is one self-contained page that turns a recording made in a room into that room's response, then plays anything else through it. Everything runs on the device; recordings are never uploaded and nothing is fetched.
+
+**Take a room.** Stand where a listener would be, start a recorder, make one loud, short sound (a balloon, a hard clap, two boards slapped together) and keep recording until the room is quiet again. Tell whoever is with you first. Choose that recording under **1 · The room**, or use **Record it here** where the browser allows the microphone. The page finds the loudest event, cuts from its first arrival to where the tail sinks into the room's own noise, and shows:
+
+- **Decay time, estimated**: how long the room takes to fall 60 dB, from the slope of the tail (backward integration, fitted from 5 to 25 dB down, or 5 to 15 when the take has less range; `?` when there is too little to tell).
+- **Tail kept**: how much of the tail stood above the noise. A short tail under a long decay time means the take was quiet, not that the room is small.
+- **Above noise**, with a one-line verdict: under 28 dB the take is too quiet, 28 to 42 is usable, above that is clean. A clipped peak is flagged.
+
+**Cleaner, with a speaker: the sweep.** **Play the sweep** plays a 10-second sine sweep (30 Hz to 18 kHz) out of this device. Record it on another device, keep recording until the room is quiet, and choose that recording under the sweep. The page divides the sweep back out. A recording that stops when the sweep does is refused, because the tail lives in the seconds after it.
+
+**Listen.** Under **2 · The sound** choose anything recorded close and dry, or use the microphone with headphones on, then **Play** with the slider between dry and in the room. The page opens on a computed test room and test sound, labelled as computed, so Play works before anything is loaded.
+
+**Keep it.** **Save the room** writes a 24-bit WAV at the recording's own sample rate: the share sheet on a phone, a download on a computer. It loads into any convolution reverb.
+
+One response is one pair of positions: where the sound was made and where the recorder stood. Take several.
+
+On an iPhone, sound from a web page can be silent while the ring switch is off; the page says so under Play.
+
+### Tests
+
+```
+npm test               # includes tests/rooms.test.mjs: a known room hidden in synthetic pop and sweep recordings has to come back out
+npm run smoke:rooms    # drives the page in Chromium: play, a pop file, a bad file, a sweep file, the microphone paths, save, the phone layout, the launcher card
+```
